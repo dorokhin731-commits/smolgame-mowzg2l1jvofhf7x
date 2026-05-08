@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Mobile Tetris</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/6.5.10/pixi.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+    <script>
+window.onerror = function(message, source, lineno, colno, error) {
+    console.error('Error: ' + message + ' Source: ' + source + ' Line: ' + lineno + ' Column: ' + colno + ' Error object: ' + error);
+};
+
+const gameConfig = {
+    gameWidth: 320,
+    gameHeight: 480,
+    blocksize: 20,
+    framerate: 60,
+    backgroundColor: 0x111111,
+    fontColor: 0xffffff,
+    fontFamily: 'Arial',
+};
+</script>
+    <script>
+class Tetromino {
+    constructor(id, shape, color) {
+        this.id = id;
+        this.shape = shape;
+        this.color = color;
+        this.x = gameConfig.gameWidth / 2 - (shape[0].length * gameConfig.blocksize) / 2;
+        this.y = 0;
+        this.rotation = 0;
+    }
+
+    moveLeft() {
+        this.x -= gameConfig.blocksize;
+    }
+
+    moveRight() {
+        this.x += gameConfig.blocksize;
+    }
+
+    rotate() {
+        this.rotation += 1;
+    }
+
+    moveDown() {
+        this.y += gameConfig.blocksize;
+    }
+}
+
+const tetrominoes = [
+    {
+        id: 'I',
+        shape: [
+            [1, 1, 1, 1],
+        ],
+        color: 0x00ff00,
+    },
+    {
+        id: 'J',
+        shape: [
+            [1, 0, 0],
+            [1, 1, 1],
+        ],
+        color: 0x0000ff,
+    },
+    {
+        id: 'L',
+        shape: [
+            [0, 0, 1],
+            [1, 1, 1],
+        ],
+        color: 0xff0000,
+    },
+    {
+        id: 'O',
+        shape: [
+            [1, 1],
+            [1, 1],
+        ],
+        color: 0xffff00,
+    },
+    {
+        id: 'S',
+        shape: [
+            [0, 1, 1],
+            [1, 1, 0],
+        ],
+        color: 0x00ffff,
+    },
+    {
+        id: 'T',
+        shape: [
+            [0, 1, 0],
+            [1, 1, 1],
+        ],
+        color: 0xff00ff,
+    },
+    {
+        id: 'Z',
+        shape: [
+            [1, 1, 0],
+            [0, 1, 1],
+        ],
+        color: 0xff8000,
+    },
+];
+
+function getRandomTetromino() {
+    const randomIndex = Math.floor(Math.random() * tetrominoes.length);
+    const data = tetrominoes[randomIndex];
+    return new Tetromino(data.id, data.shape, data.color);
+}
+</script>
+    <script>
+class Grid {
+    constructor(width, height, blocksize) {
+        this.width = width;
+        this.height = height;
+        this.blocksize = blocksize;
+        this.grid = [];
+        this.init();
+    }
+
+    init() {
+        this.grid = [];
+        for (let y = 0; y < this.height / this.blocksize; y++) {
+            this.grid[y] = [];
+            for (let x = 0; x < this.width / this.blocksize; x++) {
+                this.grid[y][x] = 0;
+            }
+        }
+    }
+
+    isOccupied(x, y) {
+        if (x < 0 || x >= this.width / this.blocksize || y >= this.height / this.blocksize) {
+            return true;
+        }
+        if (y < 0) return false;  //ignore checks above the grid
+        return this.grid[y][x] === 1;
+    }
+
+    placeTetromino(tetromino) {
+        for (let y = 0; y < tetromino.shape.length; y++) {
+            for (let x = 0; x < tetromino.shape[y].length; x++) {
+                if (tetromino.shape[y][x] === 1) {
+                    const gridX = Math.floor((tetromino.x + x * this.blocksize) / this.blocksize);
+                    const gridY = Math.floor((tetromino.y + y * this.blocksize) / this.blocksize);
+
+                    if (gridY < 0) continue; //ignore out of bounds exception when starting
+                    this.grid[gridY][gridX] = 1;
+                }
+            }
+        }
+    }
+
+    checkLines() {
+        let linesCleared = 0;
+        for (let y = this.grid.length - 1; y >= 0; y--) {
+            let isFullLine = true;
+
+            for (let x = 0; x < this.grid[y].length; x++) {
+                if (this.grid[y][x] === 0) {
+                    isFullLine = false;
+                    break;
+                }
+            }
+
+            if (isFullLine) {
+                linesCleared++;
+                this.grid.splice(y, 1);
+                this.grid.unshift(Array(this.width / this.blocksize).fill(0));
+                y++; // Re-check the new line at this index
+            }
+        }
+        return linesCleared;
+    }
+
+    draw(app) {
+        for (let y = 0; y < this.grid.length; y++) {
+            for (let x = 0; x < this.grid[y].length; x++) {
+                if (this.grid[y][x] === 1) {
+                    const block = new PIXI.Graphics();
+                    block.beginFill(0xffffff);
+                    block.drawRect(x * this.blocksize, y * this.blocksize, this.blocksize, this.blocksize);
+                    block.endFill();
+                    app.stage.addChild(block);
+                }
+            }
+        }
+    }
+}
+</script>
+    <script>
+class UI {
+    constructor(app) {
+        this.app = app;
+        this.score = 0;
+        this.lines = 0;
+        this.scoreText = new PIXI.Text('Score: 0', this.getTextSyle());
+        this.scoreText.x = 10;
+        this.scoreText.y = 10;
+        this.linesText = new PIXI.Text('Lines: 0', this.getTextSyle());
+        this.linesText.x = 10;
+        this.linesText.y = 40;
+        this.gameOverText = new PIXI.Text('Game Over', this.getTextSyle());
+        this.gameOverText.x = gameConfig.gameWidth / 2 - this.gameOverText.width / 2;
+        this.gameOverText.y = gameConfig.gameHeight / 2 - this.gameOverText.height / 2;
+        this.gameOverText.visible = false;
+        this.app.stage.addChild(this.scoreText);
+        this.app.stage.addChild(this.linesText);
+        this.app.stage.addChild(this.gameOverText);
+    }
+
+    updateScore(score) {
+        this.score = score;
+        this.scoreText.text = 'Score: ' + this.score;
+    }
+
+    updateLines(lines) {
+        this.lines = lines;
+        this.linesText.text = 'Lines: ' + this.lines;
+    }
+
+    showGameOver() {
+        this.gameOverText.visible = true;
+    }
+
+    hideGameOver() {
+        this.gameOverText.visible = false;
+    }
+
+    getTextSyle() {
+        return {
+            fontSize: 24,
+            fontFamily: gameConfig.fontFamily,
+            fill: gameConfig.fontColor,
+        }
+    }
+}
+</script>
+    <script>
+class InputHandler {
+    constructor(app, moveLeft, moveRight, rotate) {
+        this.app = app;
+        this.moveLeft = moveLeft;
+        this.moveRight = moveRight;
+        this.rotate = rotate;
+        this.touchStartX = 0;
+        this.touchStartY = 0;
+        this.isTouchDown = false;
+
+        this.app.stage.interactive = true;
+        this.app.stage.hitArea = this.app.renderer.screen; // Make the whole screen interactive
+
+        this.app.stage.on('touchstart', this.onTouchStart.bind(this));
+        this.app.stage.on('touchmove', this.onTouchMove.bind(this));
+        this.app.stage.on('touchend', this.onTouchEnd.bind(this));
+        this.app.stage.on('touchendoutside', this.onTouchEnd.bind(this));
+    }
+
+    onTouchStart(e) {
+        this.touchStartX = e.data.global.x;
+        this.touchStartY = e.data.global.y;
+        this.isTouchDown = true;
+    }
+
+    onTouchMove(e) {
+        if (!this.isTouchDown) return;
+
+        const touchMoveX = e.data.global.x;
+        const touchMoveY = e.data.global.y;
+        const deltaX = touchMoveX - this.touchStartX;
+        const deltaY = touchMoveY - this.touchStartY;
+
+        if (Math.abs(deltaX) > 20) {
+            if (deltaX > 0) {
+                this.moveRight();
+            } else {
+                this.moveLeft();
+            }
+            this.touchStartX = touchMoveX;
+        } else  if (Math.abs(deltaY) > 30) {
+           this.rotate(); // Rotate on vertical swipe
+           this.touchStartY = touchMoveY;
+        }
+    }
+
+    onTouchEnd() {
+        this.isTouchDown = false;
+    }
+}
+</script>
+    <script>
+class Particle extends PIXI.Graphics {
+    constructor(x, y, color) {
+        super();
+        this.x = x;
+        this.y = y;
+        this.color = color;
+        this.radius = 3;
+        this.alpha = 1;
+
+        this.beginFill(color);
+        this.drawCircle(0, 0, this.radius);
+        this.endFill();
+
+        this.life = 1; //Seconds
+        this.fadeSpeed = 0.02;
+        this.velocityX = (Math.random() - 0.5) * 2;
+        this.velocityY = (Math.random() - 0.5) * 2;
+
+        this.pivot.x = this.radius;
+        this.pivot.y = this.radius;
+
+    }
+
+    update(delta) {
+        this.alpha -= this.fadeSpeed * delta;
+        this.x += this.velocityX * delta * 5;
+        this.y += this.velocityY * delta * 5;
+
+        if (this.alpha <= 0) {
+            this.destroy();
+            return true;
+        }
+        return false;
+    }
+
+}
+
+class ParticleSystem {
+
+    constructor(app) {
+        this.app = app;
+        this.particles = [];
+    }
+
+    explode(x, y, color, count) {
+        for (let i = 0; i < count; i++) {
+            const particle = new Particle(x, y, color);
+            this.app.stage.addChild(particle);
+            this.particles.push(particle);
+        }
+    }
+
+    update(delta) {
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const particle = this.particles[i];
+            if (particle.update(delta)) {
+                this.particles.splice(i, 1);
+            }
+        }
+    }
+
+}
+</script>
+    <script>
+// Initialize PixiJS
+const app = new PIXI.Application({
+    width: gameConfig.gameWidth,
+    height: gameConfig.gameHeight,
+    resolution: window.devicePixelRatio || 1,
+    backgroundColor: gameConfig.backgroundColor,
+});
+document.body.appendChild(app.view);
+
+let currentTetromino;
+let grid;
+let ui;
+let inputHandler;
+let particleSystem;
+
+let score = 0;
+let lines = 0;
+let speed = 50;
+let timer = 0;
+let isGameOver = false;
+
+function init() {
+    grid = new Grid(gameConfig.gameWidth, gameConfig.gameHeight, gameConfig.blocksize);
+    ui = new UI(app);
+    particleSystem = new ParticleSystem(app);
+    currentTetromino = getRandomTetromino();
+    inputHandler = new InputHandler(app, moveTetrominoLeft, moveTetrominoRight, rotateTetromino);
+    isGameOver = false;
+    score = 0;
+    lines = 0;
+    speed = 50;
+    timer = 0;
+    ui.updateScore(score);
+    ui.updateLines(lines);
+    ui.hideGameOver();
+}
+
+function moveTetrominoLeft() {
+    currentTetromino.moveLeft();
+    if (checkCollision()) {
+        currentTetromino.moveRight();
+    }
+}
+
+function moveTetrominoRight() {
+    currentTetromino.moveRight();
+    if (checkCollision()) {
+        currentTetromino.moveLeft();
+    }
+}
+
+function rotateTetromino() {
+    currentTetromino.rotate();
+    if (checkCollision()) {
+       //Attempt to nudge the tetromino back into bounds by shifting left and right
+       currentTetromino.moveLeft();
+       if(checkCollision()) {
+          currentTetromino.moveRight();
+          currentTetromino.moveRight();
+           if(checkCollision()) {
+              currentTetromino.moveLeft();
+              currentTetromino.moveLeft();
+              currentTetromino.rotate(); //Rotate Back
+              currentTetromino.rotate();
+              currentTetromino.rotate();
+           }
+       }
+    }
+}
+
+function checkCollision() {
+    for (let y = 0; y < currentTetromino.shape.length; y++) {
+        for (let x = 0; x < currentTetromino.shape[y].length; x++) {
+            if (currentTetromino.shape[y][x] === 1) {
+                const gridX = Math.floor((currentTetromino.x + x * gameConfig.blocksize) / gameConfig.blocksize);
+                const gridY = Math.floor((currentTetromino.y + y * gameConfig.blocksize) / gameConfig.blocksize);
+
+                if (grid.isOccupied(gridX, gridY)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+function moveTetrominoDown() {
+    currentTetromino.moveDown();
+
+    if (checkBottomCollision()) {
+        placeTetromino();
+        let linesCleared = grid.checkLines();
+        if (linesCleared > 0) {
+            lines += linesCleared;
+            score += linesCleared * 100;
+            speed = Math.max(5, speed - (linesCleared * 0.5));
+            ui.updateScore(score);
+            ui.updateLines(lines);
+            shakeScreen(linesCleared * 2);
+
+        }
+        currentTetromino = getRandomTetromino();
+
+        if (checkFutureCollision()) {
+            gameOver();
+        }
+    }
+}
+
+function checkBottomCollision() {
+    for (let y = 0; y < currentTetromino.shape.length; y++) {
+        for (let x = 0; x < currentTetromino.shape[y].length; x++) {
+            if (currentTetromino.shape[y][x] === 1) {
+                const gridX = Math.floor((currentTetromino.x + x * gameConfig.blocksize) / gameConfig.blocksize);
+                const gridY = Math.floor((currentTetromino.y + y * gameConfig.blocksize) / gameConfig.blocksize);
+
+                if (gridY >= gameConfig.gameHeight / gameConfig.blocksize) {
+                    return true;
+                }
+                if (grid.isOccupied(gridX, gridY))
+                    return true;
+
+            }
+        }
+    }
+    return false;
+}
+
+function checkFutureCollision() {
+    //Simulate one move down to check for collision
+    currentTetromino.y += gameConfig.blocksize;
+    let collision = checkBottomCollision();
+    currentTetromino.y -= gameConfig.blocksize;
+    return collision;
+
+}
+function placeTetromino() {
+    const x = currentTetromino.x;
+    const y = currentTetromino.y;
+    const color = currentTetromino.color;
+    grid.placeTetromino(currentTetromino);
+    explode(x,y,color);
+
+}
+
+function gameOver() {
+    isGameOver = true;
+    ui.showGameOver();
+}
+
+function reset() {
+    init();
+}
+
+function update(delta) {
+    if (isGameOver) {
+        return;
+    }
+
+    timer += delta;
+    if (timer >= speed) {
+        timer = 0;
+        moveTetrominoDown();
+    }
+
+    app.stage.removeChildren(); // Clear the stage
+    grid.draw(app);
+    drawTetromino();
+    // Keep UI on top
+    app.stage.addChild(ui.scoreText);
+    app.stage.addChild(ui.linesText);
+    app.stage.addChild(ui.gameOverText);
+
+    particleSystem.update(delta);
+
+
+}
+
+function drawTetromino() {
+    for (let y = 0; y < currentTetromino.shape.length; y++) {
+        for (let x = 0; x < currentTetromino.shape[y].length; x++) {
+            if (currentTetromino.shape[y][x] === 1) {
+                const block = new PIXI.Graphics();
+                block.beginFill(currentTetromino.color);
+                block.drawRect(currentTetromino.x + x * gameConfig.blocksize, currentTetromino.y + y * gameConfig.blocksize, gameConfig.blocksize, gameConfig.blocksize);
+                block.endFill();
+                app.stage.addChild(block);
+            }
+        }
+    }
+}
+
+function shakeScreen(intensity) {
+    const shake = intensity || 5;
+    // Use a simple Tween to shake the stage
+    new TWEEN.Tween(app.stage.position)
+        .to({ x: Math.random() * shake - shake / 2, y: Math.random() * shake - shake / 2 }, 50)
+        .repeat(3)
+        .yoyo(true)
+        .start()
+        .onComplete(() => {
+            app.stage.position.set(0, 0); // Reset position after shake
+        });
+}
+
+
+function explode(x, y, color) {
+    particleSystem.explode(x,y,color, 10);
+}
+
+
+// Main loop
+app.ticker.add((delta) => {
+    update(delta);
+    TWEEN.update();
+});
+
+// Start game
+init();
+</script>
+</body>
+</html>
